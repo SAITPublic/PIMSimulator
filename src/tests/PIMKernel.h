@@ -14,11 +14,13 @@
 #define __PIM_KERNEL_HPP__
 
 #include <memory>
+#include <cstdlib>
 #include <sstream>
 #include <string>
 #include <vector>
 
 #include "MultiChannelMemorySystem.h"
+#include "PIMBlock.h"
 #include "PIMCmd.h"
 #include "SystemConfiguration.h"
 #include "tests/KernelAddrGen.h"
@@ -40,6 +42,9 @@ class PIMKernel
           srf_bst_(NULL),
           cycle_(0)
     {
+        PIMBlock::resetMacCounters();
+        const char* predication = std::getenv("PIM_LANE_PREDICATION");
+        PIMBlock::setPredicationEnabled(predication != nullptr && string(predication) != "0");
         transaction_size_ = getConfigParam(UINT, "BL") *
                             (getConfigParam(UINT, "JEDEC_DATA_BUS_BITS") / 8);  // in byte
 
@@ -63,6 +68,7 @@ class PIMKernel
 
     void addBarrier();
     void runPIM();
+    void printMacStats();
     uint64_t getCycle();
     void parkIn();
     void parkOut();

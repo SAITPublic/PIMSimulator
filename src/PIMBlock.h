@@ -25,6 +25,16 @@ using namespace std;
 
 namespace DRAMSim
 {
+struct MacCounters
+{
+    uint64_t total_mac = 0;
+    uint64_t useful_mac = 0;
+    uint64_t wasted_mac = 0;
+    uint64_t active_lanes = 0;
+    uint64_t inactive_lanes = 0;
+    uint64_t predication_checks = 0;
+};
+
 class PIMBlock
 {
   public:
@@ -34,6 +44,11 @@ class PIMBlock
     }
     PIMBlock(const PIMPrecision& pimPrecision) : pimPrecision_(pimPrecision) {}
 
+    static void resetMacCounters();
+    static MacCounters getMacCounters();
+    static void setPredicationEnabled(bool enabled);
+    static bool isPredicationEnabled();
+
     BurstType srf;
     BurstType grfA[8];  // FIXME: hard coding shcha
     BurstType grfB[8];
@@ -42,6 +57,7 @@ class PIMBlock
 
     void add(BurstType& dstBst, BurstType& src0Bst, BurstType& src1Bst);
     void mac(BurstType& dstBst, BurstType& src0Bst, BurstType& src1Bst);
+    void mac(BurstType& dstBst, BurstType& src0Bst, BurstType& src1Bst, LaneMask lane_mask);
     void mul(BurstType& dstBst, BurstType& src0Bst, BurstType& src1Bst);
     void mad(BurstType& dstBst, BurstType& src0Bst, BurstType& src1Bst, BurstType& src2Bst);
 

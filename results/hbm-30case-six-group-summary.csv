@@ -1,0 +1,7 @@
+group,case_count,baseline_energy_pct,predicated_energy_pct,mean_skipped_macs_per_case
+moderate_skew,4,100.0,11.604461669921875,1031752.0
+heavy_skew,2,100.0,10.5767822265625,2609344.0
+uniform_1ch,1,100.0,10.78125,4161536.0
+uniform_64ch,1,100.0,10.390625,8355840.0
+uniform_rows,21,100.0,11.683407738095237,14759582.476190476
+uneven_rows,1,100.0,10.147080421447754,4188135.0

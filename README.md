@@ -206,6 +206,111 @@ Use the gen script in `./data` to generate data of the dimension to be changed.
 scons NO_STORAGE=1
 ```
 
+#### Lane predication timing
+
+Lane predication can be compared with the baseline using the same GEMV benchmark:
+
+```bash
+./sim --gtest_filter=PIMBenchFixture.gemv
+PIM_LANE_PREDICATION=1 ./sim --gtest_filter=PIMBenchFixture.gemv
+```
+
+On the current baseline configuration, both modes produced 13,166 PIM cycles and
+the same 2.74054x speed-up. Baseline executed 16,777,216 zero-valued MAC lanes;
+predication skipped those lanes, but cycles did not improve because the current
+timing model charges DRAM transaction timing and does not model per-lane arithmetic
+latency. This is an expected architecture result, not a forced speed-up.
+
+The simple compute-energy estimate uses 1.0 unit per executed MAC and 0.1 unit per
+predication check. It is an accounting model only; it does not model circuit-level
+power, DRAM energy, leakage, or clock-gating effects.
+
+The single-burst experiment uses contiguous zero lanes, not a random pattern.
+Its printed cycle value is a constant and is not a simulator measurement. The
+row labeled 90% in the test masks 14 of 16 lanes, or 87.5%:
+
+| Actual sparsity | Mode | Useful MACs | Wasted MACs | Estimated energy |
+|---:|:---|---:|---:|---:|
+| 0% | Baseline | 16 | 0 | 16.0 |
+| 0% | Predicated | 16 | 0 | 17.6 |
+| 25% | Baseline | 12 | 4 | 16.0 |
+| 25% | Predicated | 12 | 0 | 13.6 |
+| 50% | Baseline | 8 | 8 | 16.0 |
+| 50% | Predicated | 8 | 0 | 9.6 |
+| 75% | Baseline | 4 | 12 | 16.0 |
+| 75% | Predicated | 4 | 0 | 5.6 |
+| 87.5% | Baseline | 2 | 14 | 16.0 |
+| 87.5% | Predicated | 2 | 0 | 3.6 |
+
+#### Sparse CSR input on PIM
+
+The sparse PIM test reuses the deterministic CSR generator from `eric/main` and
+runs the same matrix and vector in baseline and predicated modes:
+
+```bash
+./sim --gtest_filter=SparseMatrixPIM.csr_gemv_baseline_and_predication
+SPMV_NAME=uniform_random SPMV_ROWS=1024 SPMV_COLS=1024 SPMV_NNZ_PER_ROW=16 \
+  SPMV_PATTERN=uniform ./sim --gtest_filter=SparseMatrixPIM.csr_gemv_baseline_and_predication
+```
+
+The test converts the CSR matrix to dense FP16 weights and pads to the 64-channel
+GEMV tile size. It uses `system_hbm_64ch.ini` regardless of `SPMV_SYSTEM_CONFIG`;
+`SPMV_FORMAT` must be `csr`. Reported cycles include preload, PIM execution, and
+result reads. MAC counters and energy include padded lanes. Predication derives
+lane activity from operand values; the separate workload mask is not yet carried
+through DRAM into the PIM block. This is not a compressed-CSR PIM implementation.
+
+#### Single-row CSR host-gather prototype
+
+```bash
+./sim --gtest_filter=SparseMatrixPIM.host_gathered_csr_single_row
+```
+
+This one-channel, one-row test stores the CSR row pointer, indices, FP16 values,
+and FP16 input vector in simulated HBM. It reads the CSR data and then issues a
+vector burst read for each nonzero, without caching or coalescing repeated reads.
+The host decodes indices, gathers and packs values into a padded GEMV tile; the
+existing PIM MAC computes the result and the host reduces it. The test compares
+the result to the FP16-input CSR reference and checks the actual controller read
+count and every gathered value.
+
+The output reports initialization writes, CSR/gather reads, and PIM preload,
+execution and readback as separate cycle counts. Host decoding, packing and
+reduction time are not simulated. The padded GEMV tile still executes PIM lane
+checks, so this is not native compressed-CSR execution inside PIM and is not an
+end-to-end CPU-versus-PIM speedup measurement.
+
+#### Six workload categories for presentation
+
+Run the selected teammate workloads in both baseline and predicated PIM modes:
+
+```bash
+GTEST_ROOT=/opt/homebrew/opt/googletest bash tools/run_pim_slide_cases.sh
+python tools/plot_pim_slide_cases.py
+```
+
+The runner records moderate skew, heavy skew, uniform sparsity at 1 and 64
+channels, uniform row lengths, and the road-network proxy for uneven row lengths
+in `results/pim-slide-cases.csv`. The two slide-ready graphs are
+`results/slide-six-cases-executed-macs.png` and
+`results/slide-six-cases-estimated-energy.png`.
+
+Build the single-page summary in the same visual style as the team presentation:
+
+```bash
+python tools/build_pim_comparison_slide.py
+```
+
+This writes `results/pim-predication-comparison-slide.png`.
+
+Predication reduces executed MACs, but cycles stay equal within each baseline /
+predicated pair because the timing model still schedules the same memory
+transactions and does not model per-lane arithmetic latency. Estimated compute
+energy falls under the simple 1.0-unit-per-MAC plus 0.1-unit-per-lane-check
+assumption; this is not measured power. Counts include dense-tile row padding,
+and the 1-channel and 64-channel cases therefore have different padded MAC
+totals.
+
 ## 4 Programming Guide
 Highly recommend you to refer to `src/tests/*` (especially, `src/tests/PIMKernel.cpp` and `src/tests/PIMBenchTestCases.cpp`)
 To attach to host simulator, refer to `src/tests/PIMKernel.cpp`.
