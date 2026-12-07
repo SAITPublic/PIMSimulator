@@ -39,6 +39,13 @@ def build(target_name, base_path, build_flags):
     # setup the default build envronments
     env = Environment()
 
+    gtest_root = os.environ.get("GTEST_ROOT")
+    include_paths = [base_path["lib"], base_path["source"], base_path["tools"]]
+    library_paths = ['.']
+    if gtest_root:
+        include_paths.append(joinpath(gtest_root, "include"))
+        library_paths.append(joinpath(gtest_root, "lib"))
+
     env.Append(CXXFLAGS=build_flags["CXXFLAGS"] + build_flags["gprof_option"])
     env.Append(LINKFLAGS=build_flags["LINKFLAGS"] + build_flags["gprof_option"])
 
@@ -50,8 +57,8 @@ def build(target_name, base_path, build_flags):
     build_sources = getSources("build")
     env.Program(target=target_name["binary"],
                 source=build_sources,
-                CPPPATH=[base_path["lib"], base_path["source"], base_path["tools"]],
-                LIBPATH=['.'], LIBS=['gtest', 'pthread'])
+                CPPPATH=include_paths,
+                LIBPATH=library_paths, LIBS=['gtest', 'pthread'])
 
     no_lib = ARGUMENTS.get('NO_LIBRARY', 0)
     if int(no_lib) == 0:
@@ -59,14 +66,14 @@ def build(target_name, base_path, build_flags):
         # print ("Creating a static library from objects")
         env.StaticLibrary(target=target_name["library"],
                           source=lib_sources,
-                          CPPPATH=[base_path["lib"], base_path["source"], base_path["tools"]],
-                          LIBPATH=['.'],
+                          CPPPATH=include_paths,
+                          LIBPATH=library_paths,
                           LIBS=['gtest', 'pthread'])
         # print ("Creating a shared library from objects")
         env.SharedLibrary(target=target_name["library"],
                           source=lib_sources,
-                          CPPPATH=[base_path["lib"], base_path["source"], base_path["tools"]],
-                          LIBPATH=['.'],
+                          CPPPATH=include_paths,
+                          LIBPATH=library_paths,
                           LIBS=['gtest', 'pthread'])
 
 
@@ -88,8 +95,8 @@ base_path = {
 
 build_flags = {
     "gprof_option": '',
-    "CXXFLAGS": '-g -O2 -std=c++14 -Wall -Wno-reorder -Wno-sign-compare',
-    "LINKFLAGS": '-g -O2 -std=c++14 -Wall -Wno-reorder -Wno-sign-compare',
+    "CXXFLAGS": '-g -O2 -std=c++17 -arch arm64 -Wall -Wno-reorder -Wno-sign-compare' if os.environ.get("GTEST_ROOT") else '-g -O2 -std=c++14 -Wall -Wno-reorder -Wno-sign-compare',
+    "LINKFLAGS": '-g -O2 -std=c++17 -arch arm64 -Wall -Wno-reorder -Wno-sign-compare' if os.environ.get("GTEST_ROOT") else '-g -O2 -std=c++14 -Wall -Wno-reorder -Wno-sign-compare',
 }
 
 setNumJobs()

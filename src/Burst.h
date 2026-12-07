@@ -14,9 +14,12 @@
 #define __BURST__HPP__
 
 #include <cstdint>
+#include <algorithm>
 #include <iomanip>
 #include <iostream>
+#include <numeric>
 #include <random>
+#include <stdexcept>
 #include <sstream>
 #include <string>
 #include <vector>
@@ -28,6 +31,10 @@ using namespace std;
 
 namespace DRAMSim
 {
+using LaneMask = uint16_t;
+constexpr int FP16_LANE_COUNT = 16;
+constexpr LaneMask ALL_FP16_LANES = 0xffff;
+
 union BurstType
 {
     BurstType()
@@ -354,6 +361,7 @@ struct NumpyBurstType
     vector<uint16_t> u16Data;
     vector<unsigned long> bShape;
     vector<BurstType> bData;
+    vector<LaneMask> laneMasks;
     enum precision
     {
         FP32,
@@ -389,6 +397,7 @@ struct NumpyBurstType
             BurstType burst(data[i], data[i + 1], data[i + 2], data[i + 3], data[i + 4],
                             data[i + 5], data[i + 6], data[i + 7]);
             bData.push_back(burst);
+            laneMasks.push_back(ALL_FP16_LANES);
         }
     }
 
@@ -404,6 +413,7 @@ struct NumpyBurstType
                             (u16Data[i + 11]), (u16Data[i + 12]), (u16Data[i + 13]),
                             (u16Data[i + 14]), (u16Data[i + 15]));
             bData.push_back(burst);
+            laneMasks.push_back(ALL_FP16_LANES);
         }
     }
 
@@ -422,7 +432,39 @@ struct NumpyBurstType
                             dataF2H[6], dataF2H[7], dataF2H[8], dataF2H[9], dataF2H[10],
                             dataF2H[11], dataF2H[12], dataF2H[13], dataF2H[14], dataF2H[15]);
             bData.push_back(burst);
+            laneMasks.push_back(ALL_FP16_LANES);
         }
+    }
+
+    void applyRandomSparsity(float sparsity, uint32_t seed = 0)
+    {
+        if (sparsity < 0.0f || sparsity > 1.0f)
+            throw invalid_argument("sparsity must be in the range [0, 1]");
+
+        const size_t total_lanes = bData.size() * FP16_LANE_COUNT;
+        const size_t inactive_lanes = static_cast<size_t>(total_lanes * sparsity + 0.5f);
+        vector<size_t> lane_indices(total_lanes);
+        iota(lane_indices.begin(), lane_indices.end(), 0);
+        mt19937 generator(seed);
+        shuffle(lane_indices.begin(), lane_indices.end(), generator);
+
+        laneMasks.assign(bData.size(), ALL_FP16_LANES);
+        for (size_t index = 0; index < inactive_lanes; index++)
+        {
+            size_t lane_index = lane_indices[index];
+            size_t burst_index = lane_index / FP16_LANE_COUNT;
+            int lane = lane_index % FP16_LANE_COUNT;
+            laneMasks[burst_index] &= static_cast<LaneMask>(~(1u << lane));
+            bData[burst_index].fp16Data_[lane] = convertF2H(0.0f);
+        }
+    }
+
+    size_t countActiveLanes() const
+    {
+        size_t active_lanes = 0;
+        for (LaneMask mask : laneMasks)
+            active_lanes += __builtin_popcount(mask);
+        return active_lanes;
     }
 
     void dumpFp16(string filename)
@@ -466,6 +508,7 @@ struct NumpyBurstType
             BurstType burst;
             burst.set(b[i]);
             bData.push_back(burst);
+            laneMasks.push_back(ALL_FP16_LANES);
         }
     }
 

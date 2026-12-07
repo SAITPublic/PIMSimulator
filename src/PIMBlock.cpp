@@ -21,6 +21,32 @@
 
 using namespace DRAMSim;
 
+namespace
+{
+MacCounters mac_counters;
+bool predication_enabled = false;
+}
+
+void PIMBlock::resetMacCounters()
+{
+    mac_counters = MacCounters{};
+}
+
+MacCounters PIMBlock::getMacCounters()
+{
+    return mac_counters;
+}
+
+void PIMBlock::setPredicationEnabled(bool enabled)
+{
+    predication_enabled = enabled;
+}
+
+bool PIMBlock::isPredicationEnabled()
+{
+    return predication_enabled;
+}
+
 void PIMBlock::add(BurstType& dstBst, BurstType& src0Bst, BurstType& src1Bst)
 {
     if (pimPrecision_ == FP16)
@@ -63,10 +89,45 @@ void PIMBlock::mul(BurstType& dstBst, BurstType& src0Bst, BurstType& src1Bst)
 
 void PIMBlock::mac(BurstType& dstBst, BurstType& src0Bst, BurstType& src1Bst)
 {
+    LaneMask lane_mask = ALL_FP16_LANES;
+    if (predication_enabled)
+    {
+        for (int lane = 0; lane < FP16_LANE_COUNT; lane++)
+        {
+            if (src0Bst.fp16Data_[lane] == convertF2H(0.0f) ||
+                src1Bst.fp16Data_[lane] == convertF2H(0.0f))
+                lane_mask &= static_cast<LaneMask>(~(1u << lane));
+        }
+    }
+    mac(dstBst, src0Bst, src1Bst, lane_mask);
+}
+
+void PIMBlock::mac(BurstType& dstBst, BurstType& src0Bst, BurstType& src1Bst,
+                   LaneMask lane_mask)
+{
     if (pimPrecision_ == FP16)
     {
         for (int i = 0; i < 16; i++)
         {
+            bool lane_is_active = (lane_mask & static_cast<LaneMask>(1u << i)) != 0;
+            if (predication_enabled)
+                mac_counters.predication_checks++;
+            if (predication_enabled && !lane_is_active)
+                continue;
+
+            mac_counters.total_mac++;
+            if (lane_is_active && src0Bst.fp16Data_[i] != convertF2H(0.0f) &&
+                src1Bst.fp16Data_[i] != convertF2H(0.0f))
+            {
+                mac_counters.useful_mac++;
+                mac_counters.active_lanes++;
+            }
+            else
+            {
+                mac_counters.wasted_mac++;
+                mac_counters.inactive_lanes++;
+            }
+
             dstBst.fp16Data_[i] = src0Bst.fp16Data_[i] * src1Bst.fp16Data_[i] + dstBst.fp16Data_[i];
         }
 

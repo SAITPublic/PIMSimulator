@@ -13,6 +13,7 @@
 #include "tests/PIMKernel.h"
 
 #include <iomanip>
+#include <cstdlib>
 #include <string>
 
 #include "AddressMapping.h"
@@ -25,6 +26,45 @@ void PIMKernel::runPIM()
         cycle_++;
         mem_->update();
     }
+    printMacStats();
+}
+
+void PIMKernel::printMacStats()
+{
+    MacCounters counters = PIMBlock::getMacCounters();
+    constexpr double mac_energy = 1.0;
+    constexpr double predication_energy = 0.1;
+    uint64_t candidate_mac = PIMBlock::isPredicationEnabled() ? counters.predication_checks
+                                                               : counters.total_mac;
+    double baseline_energy = static_cast<double>(candidate_mac) * mac_energy;
+    double compute_energy = static_cast<double>(counters.total_mac) * mac_energy;
+    double predication_overhead =
+        static_cast<double>(counters.predication_checks) * predication_energy;
+    double estimated_energy = compute_energy + predication_overhead;
+    double energy_reduction = baseline_energy == 0.0
+                                  ? 0.0
+                                  : (baseline_energy - estimated_energy) / baseline_energy * 100.0;
+
+    cout << "> MAC Statistics" << endl;
+    cout << "  total_mac      : " << counters.total_mac << endl;
+    cout << "  useful_mac     : " << counters.useful_mac << endl;
+    cout << "  wasted_mac     : " << counters.wasted_mac << endl;
+    cout << "  active_lanes   : " << counters.active_lanes << endl;
+    cout << "  inactive_lanes : " << counters.inactive_lanes << endl;
+    cout << "  predication    : "
+         << (PIMBlock::isPredicationEnabled() ? "enabled" : "baseline") << endl;
+    cout << "> Estimated Compute Energy" << endl;
+    cout << "  mac_energy_per_lane : " << mac_energy << endl;
+    cout << "  predication_overhead: " << predication_overhead << endl;
+    cout << "  estimated_energy    : " << estimated_energy << endl;
+    cout << "  baseline_energy     : " << baseline_energy << endl;
+    cout << "  energy_reduction_pct: " << energy_reduction << endl;
+    cout << "  invariant      : "
+         << ((counters.useful_mac + counters.wasted_mac == counters.total_mac &&
+              counters.active_lanes + counters.inactive_lanes == counters.total_mac)
+                 ? "PASS"
+                 : "FAIL")
+         << endl;
 }
 
 uint64_t PIMKernel::getCycle()
